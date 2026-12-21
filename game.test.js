@@ -101,3 +101,69 @@ test('finished racers rank by finish time and circuit races still take three lap
   assert.equal(result.finished, false);
   assert.equal(result.display, 'LAP: 2/3');
 });
+
+test('freehand loops create a raceable course and reject incomplete or tiny drawings', () => {
+  const run = loadGame();
+  const result = run(`(() => {
+    const points = [
+      {x: 400, y: 400}, {x: 1800, y: 400},
+      {x: 1800, y: 1200}, {x: 400, y: 1200}, {x: 400, y: 400}
+    ];
+    const custom = courseFromDrawing(points);
+    track = custom;
+    resetRace();
+    const startsOnRoad = karts.every(k => isOnTrack(k.x, k.y));
+    const player = karts[0];
+    player.x = custom.waypoints[1].x; player.y = custom.waypoints[1].y;
+    update(1 / 60);
+    const advanced = player.nextWp === 2;
+    let incomplete = false, tiny = false;
+    try { courseFromDrawing(points.slice(0, -1)); } catch (e) { incomplete = e instanceof CourseDrawingError; }
+    try { courseFromDrawing([{x: 400, y: 400}, {x: 500, y: 400}, {x: 500, y: 500}, {x: 400, y: 400}]); }
+    catch (e) { tiny = e instanceof CourseDrawingError; }
+    return { startsOnRoad, advanced, incomplete, tiny, count: custom.waypoints.length,
+      ramps: custom.ramps.length, angle: custom.start.angle };
+  })()`);
+  assert.equal(result.startsOnRoad, true);
+  assert.equal(result.advanced, true);
+  assert.equal(result.incomplete, true);
+  assert.equal(result.tiny, true);
+  assert.ok(result.count > 4);
+  assert.equal(result.ramps, 0);
+  assert.ok(Math.abs(result.angle + Math.PI / 2) < 0.01);
+});
+
+test('Circuit Park generates four separated on-road ramps away from pickups', () => {
+  const run = loadGame();
+  const result = run(`(() => {
+    for (let i = 0; i < 1000; i++) {
+      const ramps = makeCircuitRamps();
+      if (ramps.length !== 4 || ramps.some((r, index) =>
+        !isOnTrack(r.x, r.y) ||
+        [track.start, ...track.boostPads, ...track.itemBoxes].some(p => Math.hypot(r.x-p.x, r.y-p.y) <= 160) ||
+        ramps.slice(0, index).some(p => Math.hypot(r.x-p.x, r.y-p.y) <= 180))) return false;
+    }
+    return true;
+  })()`);
+  assert.equal(result, true);
+});
+
+test('ramps launch moving karts once per contact and they land again', () => {
+  const run = loadGame();
+  const result = run(`(() => {
+    resetRace();
+    karts = [karts[0]];
+    const player = karts[0], ramp = track.ramps[0];
+    player.x = ramp.x; player.y = ramp.y; player.speed = 200;
+    update(1 / 60);
+    const launched = player.jumpTimer > 0;
+    update(1 / 60);
+    const airborne = player.jumpHeight > 0;
+    player.speed = 0;
+    for (let i = 0; i < 90; i++) update(1 / 60);
+    return { launched, airborne, landed: player.jumpTimer === 0 && player.jumpHeight === 0 };
+  })()`);
+  assert.equal(result.launched, true);
+  assert.equal(result.airborne, true);
+  assert.equal(result.landed, true);
+});

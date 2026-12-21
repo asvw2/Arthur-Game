@@ -126,7 +126,24 @@
     align-items: center;
     gap: 16px;
   }
-  #menu-content[hidden], #result-content[hidden] { display: none; }
+  #menu-content[hidden], #result-content[hidden], #designer-content[hidden], [hidden] { display: none; }
+  #designer-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: min(100%, 760px);
+  }
+  #designer-canvas {
+    width: min(100%, 720px, 72vh);
+    height: auto;
+    background: #2e8b57;
+    border: 2px solid #94a3b8;
+    border-radius: 8px;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  #designer-message { min-height: 24px; }
   .track-picker {
     display: flex;
     gap: 12px;
@@ -208,13 +225,27 @@
       <b>Space</b> to use an item &bull; <b>C</b> change camera &bull; <b>R</b> restart<br>
       Follow the striped road, drive over glowing pads for a boost, and collect question boxes for items.<br>
       Box Blast Drag is a one-way sprint to the finish, packed with item boxes.
+      Circuit Park has four ramps that move each race.
     </p>
     <div class="track-picker">
       <button class="track-btn active" data-track="circuit">Circuit Park</button>
       <button class="track-btn" data-track="desert">Dune Speedway</button>
       <button class="track-btn" data-track="drag">Box Blast Drag</button>
+      <button class="track-btn" data-track="custom" hidden>Custom Course</button>
     </div>
     <button id="start-btn">START RACE</button>
+    <button class="track-btn" id="designer-btn">COURSE DESIGNER</button>
+    </div>
+    <div id="designer-content" hidden>
+      <h1>COURSE DESIGNER</h1>
+      <p>Draw one loop on the map, ending near where you started. Your course stays available for this session.</p>
+      <canvas id="designer-canvas" width="720" height="480" aria-label="Draw a course loop"></canvas>
+      <p id="designer-message" role="status">Draw a loop to create a course.</p>
+      <div class="track-picker">
+        <button class="track-btn" id="designer-clear">CLEAR</button>
+        <button class="track-btn" id="designer-cancel">BACK</button>
+        <button class="restart-btn" id="designer-race">RACE COURSE</button>
+      </div>
     </div>
     <div id="result-content" hidden>
       <h1 id="result-title"></h1>
@@ -241,6 +272,10 @@ const overlay = document.getElementById('overlay');
 const startBtn = document.getElementById('start-btn');
 const menuContent = document.getElementById('menu-content');
 const resultContent = document.getElementById('result-content');
+const designerContent = document.getElementById('designer-content');
+const designerCanvas = document.getElementById('designer-canvas');
+const designerCtx = designerCanvas.getContext('2d');
+const designerMessage = document.getElementById('designer-message');
 
 function resize() {
   canvas.width = window.innerWidth;
@@ -357,6 +392,31 @@ const TRACKS = {
 let currentTrackKey = 'circuit';
 let track = TRACKS[currentTrackKey];
 
+function makeCircuitRamps() {
+  const course = TRACKS.circuit;
+  const candidates = [];
+  course.waypoints.forEach((a, i) => {
+    const b = course.waypoints[(i + 1) % course.waypoints.length];
+    for (const t of [0.25, 0.5, 0.75]) {
+      const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+        angle: Math.atan2(b.y - a.y, b.x - a.x) };
+      if ([course.start, ...course.boostPads, ...course.itemBoxes].every(o =>
+        Math.hypot(p.x - o.x, p.y - o.y) > 160)) candidates.push(p);
+    }
+  });
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+  const ramps = [];
+  for (const p of candidates) {
+    if (ramps.every(r => Math.hypot(p.x - r.x, p.y - r.y) > 180)) ramps.push(p);
+    if (ramps.length === 4) return ramps;
+  }
+  throw new Error('Circuit Park does not have enough room for four ramps.');
+}
+TRACKS.circuit.ramps = makeCircuitRamps();
+
 const CAM_MODES = ['chase', 'wide', 'hood'];
 let camModeIdx = 0;
 const camera = { angle: 0 };
@@ -434,6 +494,22 @@ function buildTrackTexture() {
     }
     trackCtx.restore();
   });
+  (track.ramps || []).forEach(p => {
+    trackCtx.save();
+    trackCtx.translate(p.x, p.y);
+    trackCtx.rotate(p.angle);
+    trackCtx.fillStyle = '#64748b';
+    trackCtx.fillRect(-42, -55, 84, 110);
+    trackCtx.strokeStyle = '#facc15';
+    trackCtx.lineWidth = 6;
+    trackCtx.strokeRect(-42, -55, 84, 110);
+    trackCtx.beginPath();
+    trackCtx.moveTo(-20, -32);
+    trackCtx.lineTo(20, 0);
+    trackCtx.lineTo(-20, 32);
+    trackCtx.stroke();
+    trackCtx.restore();
+  });
   trackPixels = trackCtx.getImageData(0, 0, WORLD_W, WORLD_H).data;
 }
 buildTrackTexture();
@@ -499,17 +575,145 @@ soundBtn.addEventListener('click', () => {
   if (soundEnabled) initAudio();
 });
 
+function selectTrack(key) {
+  document.querySelectorAll('.track-btn[data-track]').forEach(b =>
+    b.classList.toggle('active', b.dataset.track === key));
+  currentTrackKey = key;
+  track = TRACKS[key];
+  karts = [createKart('YOU', '#ff3b30', '#ffffff', track.start.x, track.start.y, true, 1)];
+  itemBoxes = []; shells = []; particles = [];
+  camera.angle = track.start.angle;
+  buildTrackTexture();
+}
+
 document.querySelectorAll('.track-btn[data-track]').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.track-btn[data-track]').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    currentTrackKey = btn.dataset.track;
-    track = TRACKS[currentTrackKey];
-    karts = [createKart('YOU', '#ff3b30', '#ffffff', track.start.x, track.start.y, true, 1)];
-    itemBoxes = []; shells = []; particles = [];
-    camera.angle = track.start.angle;
-    buildTrackTexture();
+    selectTrack(btn.dataset.track);
   });
+});
+
+let drawing = false;
+let drawingPoints = [];
+
+function drawDesigner() {
+  const sx = designerCanvas.width / WORLD_W, sy = designerCanvas.height / WORLD_H;
+  designerCtx.clearRect(0, 0, designerCanvas.width, designerCanvas.height);
+  if (!drawingPoints.length) return;
+  designerCtx.beginPath();
+  designerCtx.moveTo(drawingPoints[0].x * sx, drawingPoints[0].y * sy);
+  drawingPoints.slice(1).forEach(p => designerCtx.lineTo(p.x * sx, p.y * sy));
+  designerCtx.lineWidth = TRACK_WIDTH * sx;
+  designerCtx.lineCap = 'round'; designerCtx.lineJoin = 'round';
+  designerCtx.strokeStyle = '#334155'; designerCtx.stroke();
+  designerCtx.lineWidth = 3; designerCtx.strokeStyle = '#fff';
+  designerCtx.setLineDash([8, 8]); designerCtx.stroke(); designerCtx.setLineDash([]);
+  designerCtx.fillStyle = '#facc15';
+  designerCtx.beginPath();
+  designerCtx.arc(drawingPoints[0].x * sx, drawingPoints[0].y * sy, 7, 0, Math.PI * 2);
+  designerCtx.fill();
+}
+
+function designerPoint(e) {
+  const rect = designerCanvas.getBoundingClientRect();
+  return {
+    x: Math.max(160, Math.min(WORLD_W - 160, (e.clientX - rect.left) / rect.width * WORLD_W)),
+    y: Math.max(160, Math.min(WORLD_H - 160, (e.clientY - rect.top) / rect.height * WORLD_H))
+  };
+}
+designerCanvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  drawing = true;
+  drawingPoints = [designerPoint(e)];
+  designerCanvas.setPointerCapture(e.pointerId);
+  designerMessage.textContent = 'Finish your loop near the yellow starting point.';
+  drawDesigner();
+});
+designerCanvas.addEventListener('pointermove', e => {
+  if (!drawing) return;
+  const p = designerPoint(e), last = drawingPoints[drawingPoints.length - 1];
+  if (Math.hypot(p.x - last.x, p.y - last.y) >= 15) {
+    drawingPoints.push(p);
+    drawDesigner();
+  }
+});
+designerCanvas.addEventListener('pointerup', e => {
+  if (!drawing) return;
+  drawing = false;
+  drawingPoints.push(designerPoint(e));
+  drawDesigner();
+});
+designerCanvas.addEventListener('pointercancel', () => {
+  drawing = false;
+  drawingPoints = [];
+  designerMessage.textContent = 'Drawing cancelled. Draw a loop to create a course.';
+  drawDesigner();
+});
+
+class CourseDrawingError extends Error {}
+
+function courseFromDrawing(points) {
+  if (points.length < 4 || Math.hypot(points[0].x - points[points.length - 1].x,
+    points[0].y - points[points.length - 1].y) > 300) {
+    throw new CourseDrawingError('Draw a complete loop ending near the yellow starting point.');
+  }
+  const path = [...points, points[0]];
+  const lengths = path.slice(1).map((p, i) => Math.hypot(p.x - path[i].x, p.y - path[i].y));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  if (total < 1600) throw new CourseDrawingError('Draw a larger loop so there is room to race.');
+  const count = Math.ceil(total / 280);
+  const waypoints = [];
+  let segment = 0, traversed = 0;
+  for (let i = 0; i < count; i++) {
+    const distance = total * i / count;
+    while (segment < lengths.length - 1 && traversed + lengths[segment] < distance) {
+      traversed += lengths[segment++];
+    }
+    const t = lengths[segment] ? (distance - traversed) / lengths[segment] : 0;
+    const a = path[segment], b = path[segment + 1];
+    waypoints.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  }
+  if (waypoints.some((p, i) => {
+    const next = waypoints[(i + 1) % waypoints.length];
+    return Math.hypot(p.x - next.x, p.y - next.y) < 100;
+  })) throw new CourseDrawingError('Avoid sharp turns or retracing the same section of road.');
+  const first = waypoints[0], last = waypoints[waypoints.length - 1];
+  const angle = Math.atan2(first.y - last.y, first.x - last.x);
+  return {
+    ...TRACKS.circuit, name: 'Custom Course', waypoints,
+    start: { x: first.x - Math.cos(angle) * 80, y: first.y - Math.sin(angle) * 80, angle },
+    boostPads: [], itemBoxes: [], ramps: []
+  };
+}
+
+document.getElementById('designer-btn').addEventListener('click', () => {
+  menuContent.hidden = true;
+  designerContent.hidden = false;
+  drawDesigner();
+});
+document.getElementById('designer-clear').addEventListener('click', () => {
+  drawingPoints = [];
+  designerMessage.textContent = 'Draw a loop to create a course.';
+  drawDesigner();
+});
+document.getElementById('designer-cancel').addEventListener('click', () => {
+  designerContent.hidden = true;
+  menuContent.hidden = false;
+});
+document.getElementById('designer-race').addEventListener('click', () => {
+  let course;
+  try {
+    course = courseFromDrawing(drawingPoints);
+  } catch (error) {
+    if (!(error instanceof CourseDrawingError)) throw error;
+    designerMessage.textContent = error.message;
+    return;
+  }
+  TRACKS.custom = course;
+  document.querySelector('[data-track="custom"]').hidden = false;
+  selectTrack('custom');
+  designerContent.hidden = true;
+  menuContent.hidden = false;
+  resetRace();
 });
 
 const keys = {};
@@ -533,7 +737,8 @@ function createKart(name, color, accent, x, y, isPlayer = false, aiSpeed = 1) {
     x, y, angle: track.start.angle, speed: 0, maxSpeed: 390,
     boostTimer: 0, spinTimer: 0, spinDir: 1, item: null,
     lap: 1, nextWp: 1, progress: 0, finished: false, finishTime: 0,
-    drifting: false, driftDir: 0, driftCharge: 0, miniTurboTier: 0, steering: 0
+    drifting: false, driftDir: 0, driftCharge: 0, miniTurboTier: 0, steering: 0,
+    jumpTimer: 0, jumpHeight: 0, rampContact: false
   };
 }
 
@@ -549,11 +754,18 @@ function resetRace() {
   initAudio();
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
   const sx = track.start.x, sy = track.start.y;
+  if (currentTrackKey === 'circuit' && track === TRACKS.circuit) {
+    track.ramps = makeCircuitRamps();
+    buildTrackTexture();
+  }
+  const cos = Math.cos(track.start.angle), sin = Math.sin(track.start.angle);
+  const grid = (back, side) => ({ x: sx - back * cos - side * sin, y: sy - back * sin + side * cos });
+  const jade = grid(50, 75), rose = grid(100, 0), sky = grid(150, 75);
   karts = [
     createKart('YOU', '#ff3b30', '#ffffff', sx, sy, true, 1),
-    createKart('JADE', '#28cd41', '#ffffff', sx - 50, sy + 75, false, 0.94),
-    createKart('ROSE', '#ff69b4', '#ffd700', sx - 100, sy, false, 0.90),
-    createKart('SKY', '#007aff', '#ffffff', sx - 150, sy + 75, false, 0.86)
+    createKart('JADE', '#28cd41', '#ffffff', jade.x, jade.y, false, 0.94),
+    createKart('ROSE', '#ff69b4', '#ffd700', rose.x, rose.y, false, 0.90),
+    createKart('SKY', '#007aff', '#ffffff', sky.x, sky.y, false, 0.86)
   ];
   itemBoxes = track.itemBoxes.map(b => ({ x: b.x, y: b.y, active: true, timer: 0 }));
   shells = []; particles = [];
@@ -711,6 +923,18 @@ function update(dt) {
     k.x = Math.max(40, Math.min(WORLD_W - 40, k.x + Math.cos(k.angle) * k.speed * dt));
     k.y = Math.max(40, Math.min(WORLD_H - 40, k.y + Math.sin(k.angle) * k.speed * dt));
 
+    if (k.jumpTimer > 0) k.jumpTimer = Math.max(0, k.jumpTimer - dt);
+    k.jumpHeight = Math.sin(Math.PI * k.jumpTimer / 0.9) * 85;
+    const onRamp = (track.ramps || []).some(p => Math.hypot(k.x - p.x, k.y - p.y) < 48);
+    if (onRamp && !k.rampContact && k.jumpTimer === 0 && k.speed > 130) {
+      k.jumpTimer = 0.9;
+      if (k.isPlayer) {
+        showPopup('JUMP!', '#facc15');
+        playTone(420, 760, 0.18, 'triangle', 0.08);
+      }
+    }
+    k.rampContact = onRamp;
+
     track.boostPads.forEach(p => {
       if (Math.hypot(k.x - p.x, k.y - p.y) < 42) {
         if (k.isPlayer && k.boostTimer <= 0.1) playTone(320, 860, 0.22, 'sawtooth', 0.09);
@@ -774,7 +998,7 @@ function update(dt) {
 
     for (const k of karts) {
       if (k === s.owner) continue;
-      if (Math.hypot(k.x - s.x, k.y - s.y) < 28) {
+      if (k.jumpHeight < 28 && Math.hypot(k.x - s.x, k.y - s.y) < 28) {
         k.spinTimer = 1.35; k.spinDir = Math.random() < 0.5 ? -1 : 1; k.boostTimer = 0;
         if (s.owner.isPlayer) { showPopup(`SPIN OUT! ${k.name}`, '#fb7185'); playTone(260, 90, 0.3, 'sawtooth', 0.13); }
         shells.splice(i, 1); break;
@@ -787,7 +1011,7 @@ function update(dt) {
       const a = karts[i], b = karts[j];
       if (a.finished || b.finished) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-      if (d > 0 && d < 32) {
+      if (Math.abs(a.jumpHeight - b.jumpHeight) < 28 && d > 0 && d < 32) {
         const push = (32 - d) * 0.5, nx = dx / d, ny = dy / d;
         a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
       }
@@ -867,7 +1091,7 @@ function render3D(dt) {
   ctx.fill();
 
   const camDist = mode === 'hood' ? 14 : mode === 'wide' ? 205 : 170;
-  const camHeight = mode === 'hood' ? 42 : mode === 'wide' ? 125 : 105;
+  const camHeight = (mode === 'hood' ? 42 : mode === 'wide' ? 125 : 105) + (mode === 'hood' ? cam.jumpHeight : 0);
   const camX = cam.x - Math.cos(camera.angle) * camDist;
   const camY = cam.y - Math.sin(camera.angle) * camDist;
   const camAngle = camera.angle;
@@ -958,6 +1182,7 @@ function render3D(dt) {
       const kw = 46 * sc, kh = 28 * sc;
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath(); ctx.ellipse(sx, sy, kw * 0.58, kh * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+      sy -= k.jumpHeight * sc;
       ctx.fillStyle = '#111';
       ctx.fillRect(sx - kw*0.58, sy - kh*0.55, kw*0.22, kh*0.55);
       ctx.fillRect(sx + kw*0.36, sy - kh*0.55, kw*0.22, kh*0.55);
