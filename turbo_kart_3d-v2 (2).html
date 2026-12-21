@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Turbo Kart 3D v2 - Browser Racer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #0f172a;
+    color: #f8fafc;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+  #hud {
+    position: fixed;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    z-index: 10;
+    text-shadow: 1px 2px 3px rgba(0,0,0,0.85);
+  }
+  .hud-group {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .hud-box {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  #sound-btn, #cam-btn {
+    pointer-events: auto;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255,255,255,0.3);
+    color: #fff;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  #sound-btn:hover, #cam-btn:hover { background: rgba(255,255,255,0.16); }
+  #right-hud {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  #item-slot {
+    width: 62px;
+    height: 62px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.75);
+    border: 3px solid #facc15;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+  }
+  #drift-badge {
+    font-size: 13px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(255,255,255,0.25);
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  #minimap {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    width: 170px;
+    height: 114px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 2px solid rgba(255,255,255,0.35);
+    border-radius: 10px;
+    pointer-events: none;
+    z-index: 10;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 15, 28, 0.84);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 16px;
+    z-index: 20;
+    padding: 24px;
+  }
+  #overlay h1 {
+    font-size: 52px;
+    color: #facc15;
+    text-shadow: 0 4px 0 #e94560;
+    letter-spacing: 2px;
+  }
+  #overlay p {
+    font-size: 15px;
+    color: #e2e8f0;
+    max-width: 560px;
+    line-height: 1.6;
+  }
+  .track-picker {
+    display: flex;
+    gap: 12px;
+  }
+  .track-btn {
+    padding: 10px 18px;
+    font-size: 15px;
+    font-weight: 700;
+    border-radius: 8px;
+    border: 2px solid rgba(255,255,255,0.35);
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    cursor: pointer;
+  }
+  .track-btn.active {
+    border-color: #facc15;
+    background: rgba(250, 204, 21, 0.22);
+    color: #facc15;
+  }
+  #start-btn, .restart-btn {
+    padding: 13px 32px;
+    font-size: 18px;
+    font-weight: 800;
+    background: #e94560;
+    color: white;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #9f1239;
+  }
+  #start-btn:hover, .restart-btn:hover { background: #fb7185; }
+  #popup {
+    position: fixed;
+    top: 22%;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 28px;
+    font-weight: 900;
+    color: #facc15;
+    text-shadow: 0 3px 0 #000;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 12;
+  }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <canvas id="minimap" width="170" height="114"></canvas>
+  <div id="popup">MINI-TURBO!</div>
+  <div id="hud">
+    <div class="hud-group">
+      <div class="hud-box" id="pos-display">POS: 1/4</div>
+      <div class="hud-box" id="lap-display">LAP: 1/3</div>
+      <div class="hud-box" id="time-display">00:00.0</div>
+      <button id="cam-btn" title="Toggle camera view (C)">CAM: CHASE</button>
+      <button id="sound-btn">SFX: ON</button>
+    </div>
+    <div id="right-hud">
+      <div id="item-slot" title="Press Space to use">—</div>
+      <div id="drift-badge">DRIFT</div>
+    </div>
+  </div>
+  <div id="overlay">
+    <h1>TURBO KART 3D</h1>
+    <p>
+      <b>W/A/S/D</b> or <b>Arrows</b> to drive &bull; <b>Shift</b> while steering to <b>Drift</b><br>
+      <b>Space</b> for <b>Mushroom Boost</b> or <b>Homing Red Shells</b> &bull; <b>C</b> Camera &bull; <b>R</b> Restart
+    </p>
+    <div class="track-picker">
+      <button class="track-btn active" data-track="circuit">Circuit Park</button>
+      <button class="track-btn" data-track="desert">Dune Speedway</button>
+    </div>
+    <button id="start-btn">START RACE</button>
+  </div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const miniCanvas = document.getElementById('minimap');
+const miniCtx = miniCanvas.getContext('2d');
+const posEl = document.getElementById('pos-display');
+const lapEl = document.getElementById('lap-display');
+const timeEl = document.getElementById('time-display');
+const itemEl = document.getElementById('item-slot');
+const driftBadge = document.getElementById('drift-badge');
+const soundBtn = document.getElementById('sound-btn');
+const camBtn = document.getElementById('cam-btn');
+const popupEl = document.getElementById('popup');
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('start-btn');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const WORLD_W = 2400;
+const WORLD_H = 1600;
+const TRACK_WIDTH = 230;
+const TOTAL_LAPS = 3;
+
+const TRACKS = {
+  circuit: {
+    name: 'Circuit Park',
+    skyTop: '#0ea5e9',
+    skyHorizon: '#bae6fd',
+    groundBase: '#2e8b57',
+    groundTile: '#359b62',
+    roadColor: '#334155',
+    curbColor: '#e94560',
+    start: { x: 1120, y: 1240, angle: 0 },
+    waypoints: [
+      {x: 1200, y: 1280},
+      {x: 1850, y: 1280},
+      {x: 2050, y: 980},
+      {x: 1950, y: 480},
+      {x: 1550, y: 300},
+      {x: 1180, y: 580},
+      {x: 820,  y: 300},
+      {x: 380,  y: 440},
+      {x: 320,  y: 960},
+      {x: 560,  y: 1280}
+    ],
+    boostPads: [
+      {x: 1500, y: 1280, angle: 0},
+      {x: 1990, y: 740,  angle: -Math.PI/2},
+      {x: 600,  y: 360,  angle: Math.PI},
+      {x: 340,  y: 720,  angle: Math.PI/2}
+    ],
+    itemBoxes: [
+      {x: 1700, y: 1240},
+      {x: 1700, y: 1320},
+      {x: 1400, y: 380},
+      {x: 980,  y: 440},
+      {x: 380,  y: 1100}
+    ]
+  },
+  desert: {
+    name: 'Dune Speedway',
+    skyTop: '#0284c7',
+    skyHorizon: '#fde68a',
+    groundBase: '#d9a45b',
+    groundTile: '#cf984e',
+    roadColor: '#6b533b',
+    curbColor: '#f59e0b',
+    start: { x: 1120, y: 1260, angle: 0 },
+    waypoints: [
+      {x: 1200, y: 1300},
+      {x: 1950, y: 1300},
+      {x: 2120, y: 840},
+      {x: 1760, y: 320},
+      {x: 1260, y: 360},
+      {x: 1020, y: 820},
+      {x: 640,  y: 780},
+      {x: 420,  y: 340},
+      {x: 240,  y: 920},
+      {x: 540,  y: 1300}
+    ],
+    boostPads: [
+      {x: 1580, y: 1300, angle: 0},
+      {x: 1960, y: 560,  angle: -2.1},
+      {x: 840,  y: 800,  angle: Math.PI},
+      {x: 330,  y: 630,  angle: 1.25}
+    ],
+    itemBoxes: [
+      {x: 1750, y: 1260},
+      {x: 1750, y: 1340},
+      {x: 1520, y: 340},
+      {x: 530,  y: 550},
+      {x: 350,  y: 1140}
+    ]
+  }
+};
+
+let currentTrackKey = 'circuit';
+let track = TRACKS[currentTrackKey];
+
+// Camera modes: 'chase' (farther/higher so you see the track ahead), 'hood' (first-person POV), 'wide'
+const CAM_MODES = ['chase', 'hood', 'wide'];
+let camModeIdx = 0;
+
+function updateCamButton() {
+  const mode = CAM_MODES[camModeIdx];
+  camBtn.textContent = mode === 'hood' ? 'CAM: POV' : mode === 'wide' ? 'CAM: WIDE' : 'CAM: CHASE';
+}
+updateCamButton();
+
+function cycleCamera() {
+  camModeIdx = (camModeIdx + 1) % CAM_MODES.length;
+  updateCamButton();
+}
+camBtn.addEventListener('click', cycleCamera);
+
+// Web Audio synth
+let audioCtx = null, engineOsc = null, engineGain = null, soundEnabled = true;
+function initAudio() {
+  if (audioCtx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = new AC();
+  engineOsc = audioCtx.createOscillator();
+  engineGain = audioCtx.createGain();
+  engineOsc.type = 'sawtooth';
+  engineOsc.frequency.value = 65;
+  engineGain.gain.value = 0.0001;
+  engineOsc.connect(engineGain);
+  engineGain.connect(audioCtx.destination);
+  engineOsc.start();
+}
+function updateEngineSound(speedRatio, boosting, drifting) {
+  if (!audioCtx || !engineOsc || !engineGain) return;
+  if (!soundEnabled || raceState !== 'racing') {
+    engineGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.08);
+    return;
+  }
+  engineOsc.frequency.setTargetAtTime(62 + Math.abs(speedRatio) * 125 + (boosting ? 65 : 0) + (drifting ? 22 : 0), audioCtx.currentTime, 0.05);
+  engineGain.gain.setTargetAtTime(boosting ? 0.05 : 0.025, audioCtx.currentTime, 0.08);
+}
+function playTone(freq, endFreq, duration, type = 'triangle', volume = 0.11) {
+  if (!soundEnabled) return;
+  initAudio();
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + duration);
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+
+soundBtn.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  soundBtn.textContent = soundEnabled ? 'SFX: ON' : 'SFX: OFF';
+  if (soundEnabled) initAudio();
+});
+
+document.querySelectorAll('.track-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.track-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTrackKey = btn.dataset.track;
+    track = TRACKS[currentTrackKey];
+    karts = [createKart('YOU', '#ff3b30', '#ffffff', track.start.x, track.start.y, true, 1)];
+  });
+});
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  if (e.code === 'KeyR' && raceState !== 'menu') resetRace();
+  if (e.code === 'KeyC') cycleCamera();
+  if (e.code === 'Space' && raceState === 'racing') usePlayerItem();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+let karts = [], shells = [], itemBoxes = [], particles = [];
+let raceState = 'menu', raceTime = 0;
+
+function createKart(name, color, accent, x, y, isPlayer = false, aiSpeed = 1) {
+  return {
+    name, color, accent, isPlayer, aiSpeed,
+    x, y, angle: track.start.angle, speed: 0, maxSpeed: 390,
+    boostTimer: 0, spinTimer: 0, spinDir: 1, item: null,
+    lap: 1, nextWp: 1, progress: 0, finished: false, finishTime: 0,
+    drifting: false, driftDir: 0, driftCharge: 0, miniTurboTier: 0
+  };
+}
+
+function showPopup(text, color = '#facc15') {
+  popupEl.textContent = text;
+  popupEl.style.color = color;
+  popupEl.style.opacity = '1';
+  clearTimeout(showPopup._t);
+  showPopup._t = setTimeout(() => { popupEl.style.opacity = '0'; }, 900);
+}
+
+function resetRace() {
+  initAudio();
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  const sx = track.start.x, sy = track.start.y;
+  karts = [
+    createKart('YOU', '#ff3b30', '#ffffff', sx, sy, true, 1),
+    createKart('LUIGI', '#28cd41', '#ffffff', sx - 50, sy + 75, false, 0.94),
+    createKart('PEACH', '#ff69b4', '#ffd700', sx - 100, sy, false, 0.90),
+    createKart('TOAD', '#007aff', '#ffffff', sx - 150, sy + 75, false, 0.86)
+  ];
+  itemBoxes = track.itemBoxes.map(b => ({ x: b.x, y: b.y, active: true, timer: 0 }));
+  shells = []; particles = [];
+  raceTime = 0; raceState = 'racing';
+  itemEl.textContent = '—'; driftBadge.style.opacity = 0;
+  overlay.style.display = 'none';
+  playTone(440, 880, 0.22, 'triangle', 0.13);
+}
+startBtn.addEventListener('click', resetRace);
+
+function spawnShell(owner) {
+  shells.push({
+    owner,
+    x: owner.x + Math.cos(owner.angle) * 28,
+    y: owner.y + Math.sin(owner.angle) * 28,
+    angle: owner.angle,
+    speed: Math.max(owner.speed + 240, 620),
+    life: 7.5
+  });
+  playTone(620, 260, 0.18, 'square', 0.08);
+}
+
+function usePlayerItem() {
+  const player = karts[0];
+  if (!player.item) return;
+  if (player.item === 'boost') {
+    player.boostTimer = 1.6;
+    showPopup('MUSHROOM BOOST!', '#facc15');
+    playTone(300, 920, 0.32, 'sawtooth', 0.11);
+  } else if (player.item === 'red_shell') {
+    spawnShell(player);
+    showPopup('RED SHELL!', '#fb7185');
+  }
+  player.item = null;
+  itemEl.textContent = '—';
+}
+
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const lenSq = dx*dx + dy*dy;
+  let t = lenSq === 0 ? 0 : ((px - x1)*dx + (py - y1)*dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t*dx), py - (y1 + t*dy));
+}
+
+function isOnTrack(x, y) {
+  const wps = track.waypoints;
+  let minD = Infinity;
+  for (let i = 0; i < wps.length; i++) {
+    const a = wps[i], b = wps[(i + 1) % wps.length];
+    const d = distToSegment(x, y, a.x, a.y, b.x, b.y);
+    if (d < minD) minD = d;
+  }
+  return minD <= TRACK_WIDTH * 0.55;
+}
+
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function spawnParticle(x, y, color, speed = 60, size = 5, life = 0.4) {
+  particles.push({
+    x, y, vx: (Math.random() - 0.5) * speed, vy: (Math.random() - 0.5) * speed,
+    life, maxLife: life, size, color
+  });
+}
+
+function triggerMiniTurbo(k, tier) {
+  const durations = { 1: 0.75, 2: 1.25, 3: 1.85 };
+  const labels = { 1: 'MINI-TURBO!', 2: 'SUPER TURBO!', 3: 'ULTRA TURBO!' };
+  const colors = { 1: '#38bdf8', 2: '#fb923c', 3: '#f472b6' };
+  k.boostTimer = Math.max(k.boostTimer, durations[tier] || 0.75);
+  if (k.isPlayer) {
+    showPopup(labels[tier], colors[tier]);
+    playTone(380 + tier * 140, 960 + tier * 160, 0.25, 'sawtooth', 0.11);
+  }
+  for (let i = 0; i < 12; i++) spawnParticle(k.x, k.y, colors[tier], 160, 6, 0.45);
+}
+
+function update(dt) {
+  raceTime += dt;
+  const wps = track.waypoints;
+  itemBoxes.forEach(b => { if (!b.active) { b.timer -= dt; if (b.timer <= 0) b.active = true; } });
+
+  karts.forEach(k => {
+    const onRoad = isOnTrack(k.x, k.y);
+    if (k.boostTimer > 0) k.boostTimer -= dt;
+
+    if (k.spinTimer > 0) {
+      k.spinTimer -= dt; k.drifting = false; k.driftCharge = 0; k.miniTurboTier = 0;
+      k.angle += k.spinDir * 14 * dt; k.speed *= Math.pow(0.18, dt);
+    } else {
+      const currentMax = (k.boostTimer > 0 ? 600 : (onRoad ? k.maxSpeed : 185)) * (k.isPlayer ? 1 : k.aiSpeed);
+      let accel = 0, steer = 0, wantsDrift = false;
+      if (k.isPlayer && !k.finished) {
+        if (keys['ArrowUp'] || keys['KeyW']) accel = 1;
+        if (keys['ArrowDown'] || keys['KeyS']) accel = -0.8;
+        if (keys['ArrowLeft'] || keys['KeyA']) steer = -1;
+        if (keys['ArrowRight'] || keys['KeyD']) steer = 1;
+        wantsDrift = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+      } else {
+        const wp = wps[k.nextWp];
+        const diff = normalizeAngle(Math.atan2(wp.y - k.y, wp.x - k.x) - k.angle);
+        steer = Math.max(-1, Math.min(1, diff * 2.5));
+        accel = Math.abs(diff) > 1.2 ? 0.55 : 1;
+      }
+
+      if (k.isPlayer) {
+        if (!k.drifting && wantsDrift && steer !== 0 && k.speed > 190 && onRoad) {
+          k.drifting = true; k.driftDir = steer; k.driftCharge = 0; k.miniTurboTier = 0;
+        } else if (k.drifting) {
+          if (!(wantsDrift && k.speed > 130)) {
+            if (k.miniTurboTier > 0) triggerMiniTurbo(k, k.miniTurboTier);
+            k.drifting = false; k.driftDir = 0; k.driftCharge = 0; k.miniTurboTier = 0;
+          } else {
+            const mod = steer === k.driftDir ? 1.35 : (steer === -k.driftDir ? 0.55 : 0.95);
+            k.angle += k.driftDir * 2.55 * mod * dt;
+            k.driftCharge += dt * (0.75 + mod * 0.45);
+            const prevTier = k.miniTurboTier;
+            if (k.driftCharge >= 2.35) k.miniTurboTier = 3;
+            else if (k.driftCharge >= 1.35) k.miniTurboTier = 2;
+            else if (k.driftCharge >= 0.55) k.miniTurboTier = 1;
+            if (k.miniTurboTier > prevTier) playTone(500 + k.miniTurboTier * 180, 720 + k.miniTurboTier * 180, 0.09, 'sine', 0.08);
+            const sparkColor = k.miniTurboTier === 3 ? '#f472b6' : k.miniTurboTier === 2 ? '#fb923c' : k.miniTurboTier === 1 ? '#38bdf8' : '#fef08a';
+            if (Math.random() < 0.85) spawnParticle(k.x - Math.cos(k.angle)*16, k.y - Math.sin(k.angle)*16, sparkColor, 130, 5, 0.25);
+          }
+        }
+      }
+
+      if (k.boostTimer > 0) k.speed = Math.min(currentMax, k.speed + 680 * dt);
+      else if (accel !== 0) k.speed += accel * 340 * dt;
+      else k.speed *= Math.pow(0.25, dt);
+
+      if (k.speed > currentMax) k.speed += (currentMax - k.speed) * 4 * dt;
+      if (k.speed < -130) k.speed = -130;
+      if (!k.drifting) {
+        const speedFactor = Math.min(1, Math.abs(k.speed) / 110) * (k.speed >= 0 ? 1 : -1);
+        k.angle += steer * 2.85 * speedFactor * dt;
+      }
+    }
+
+    k.x = Math.max(40, Math.min(WORLD_W - 40, k.x + Math.cos(k.angle) * k.speed * dt));
+    k.y = Math.max(40, Math.min(WORLD_H - 40, k.y + Math.sin(k.angle) * k.speed * dt));
+
+    track.boostPads.forEach(p => {
+      if (Math.hypot(k.x - p.x, k.y - p.y) < 42) {
+        if (k.isPlayer && k.boostTimer <= 0.1) playTone(320, 860, 0.22, 'sawtooth', 0.09);
+        k.boostTimer = 0.75;
+      }
+    });
+
+    itemBoxes.forEach(b => {
+      if (b.active && Math.hypot(k.x - b.x, k.y - b.y) < 32) {
+        b.active = false; b.timer = 6;
+        if (k.isPlayer && !k.item) {
+          k.item = Math.random() < 0.65 ? 'red_shell' : 'boost';
+          itemEl.textContent = k.item === 'red_shell' ? '🐢' : '🍄';
+          playTone(520, 980, 0.14, 'triangle', 0.1);
+        } else if (!k.isPlayer) {
+          if (Math.random() < 0.45) spawnShell(k); else k.boostTimer = 1.1;
+        }
+      }
+    });
+
+    const wp = wps[k.nextWp];
+    const distToWp = Math.hypot(wp.x - k.x, wp.y - k.y);
+    if (distToWp < 150) {
+      if (k.nextWp === 0) {
+        k.lap++;
+        if (k.isPlayer && k.lap <= TOTAL_LAPS) playTone(587, 880, 0.25, 'triangle', 0.12);
+        if (k.lap > TOTAL_LAPS && !k.finished) {
+          k.finished = true; k.finishTime = raceTime;
+          if (k.isPlayer) finishRace();
+        }
+      }
+      k.nextWp = (k.nextWp + 1) % wps.length;
+    }
+    const prevIdx = (k.nextWp - 1 + wps.length) % wps.length;
+    k.progress = k.lap * 10000 + prevIdx * 1000 - distToWp;
+  });
+
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i]; s.life -= dt;
+    if (s.life <= 0) { shells.splice(i, 1); continue; }
+    let target = null, bestDist = 520;
+    for (const k of karts) {
+      if (k === s.owner || k.spinTimer > 0) continue;
+      const d = Math.hypot(k.x - s.x, k.y - s.y);
+      if (d < bestDist) { bestDist = d; target = k; }
+    }
+    const desired = target ? Math.atan2(target.y - s.y, target.x - s.x) : Math.atan2(wps[0].y - s.y, wps[0].x - s.x);
+    s.angle += Math.max(-1, Math.min(1, normalizeAngle(desired - s.angle) * 3.5)) * 5.0 * dt;
+    s.x += Math.cos(s.angle) * s.speed * dt;
+    s.y += Math.sin(s.angle) * s.speed * dt;
+
+    for (const k of karts) {
+      if (k === s.owner) continue;
+      if (Math.hypot(k.x - s.x, k.y - s.y) < 28) {
+        k.spinTimer = 1.35; k.spinDir = Math.random() < 0.5 ? -1 : 1; k.boostTimer = 0;
+        if (s.owner.isPlayer) { showPopup(`SPIN OUT! ${k.name}`, '#fb7185'); playTone(260, 90, 0.3, 'sawtooth', 0.13); }
+        shells.splice(i, 1); break;
+      }
+    }
+  }
+
+  for (let i = 0; i < karts.length; i++) {
+    for (let j = i + 1; j < karts.length; j++) {
+      const a = karts[i], b = karts[j];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d > 0 && d < 32) {
+        const push = (32 - d) * 0.5, nx = dx / d, ny = dy / d;
+        a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+      }
+    }
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  const ranked = [...karts].sort((a, b) => b.progress - a.progress);
+  const pos = ranked.findIndex(k => k.isPlayer) + 1;
+  posEl.textContent = `POS: ${pos}/4`;
+  lapEl.textContent = `LAP: ${Math.min(karts[0].lap, TOTAL_LAPS)}/${TOTAL_LAPS}`;
+  const m = Math.floor(raceTime / 60), s = Math.floor(raceTime % 60), ms = Math.floor((raceTime % 1) * 10);
+  timeEl.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${ms}`;
+
+  const p0 = karts[0];
+  if (p0.drifting) {
+    driftBadge.style.opacity = 1;
+    const names = ['DRIFTING', 'MINI-TURBO', 'SUPER TURBO', 'ULTRA TURBO'];
+    const cols = ['#fef08a', '#38bdf8', '#fb923c', '#f472b6'];
+    driftBadge.textContent = names[p0.miniTurboTier];
+    driftBadge.style.color = cols[p0.miniTurboTier];
+    driftBadge.style.borderColor = cols[p0.miniTurboTier];
+  } else driftBadge.style.opacity = 0;
+
+  updateEngineSound(p0.speed / p0.maxSpeed, p0.boostTimer > 0, p0.drifting);
+}
+
+function finishRace() {
+  raceState = 'finished';
+  playTone(523, 1046, 0.45, 'triangle', 0.15);
+  const ranked = [...karts].sort((a, b) => b.progress - a.progress);
+  const pos = ranked.findIndex(k => k.isPlayer) + 1;
+  const suffix = ['st','nd','rd','th'][pos - 1];
+  overlay.innerHTML = `
+    <h1>${pos}${suffix} PLACE!</h1>
+    <p><b>${track.name}</b> &bull; Time: <b>${timeEl.textContent}</b><br>Press <b>R</b> or click below to race again.</p>
+    <button class="restart-btn" onclick="resetRace()">RACE AGAIN</button>
+  `;
+  overlay.style.display = 'flex';
+}
+
+function render3D() {
+  const w = canvas.width, h = canvas.height;
+  const mode = CAM_MODES[camModeIdx];
+  const horizon = mode === 'wide' ? Math.floor(h * 0.34) : mode === 'hood' ? Math.floor(h * 0.48) : Math.floor(h * 0.40);
+
+  // Sky
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, track.skyTop);
+  sky.addColorStop(1, track.skyHorizon);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, horizon);
+
+  // Distant mountains silhouette
+  ctx.fillStyle = currentTrackKey === 'desert' ? '#b45309' : '#1e3a5f';
+  ctx.beginPath();
+  ctx.moveTo(0, horizon);
+  for (let x = 0; x <= w; x += 60) {
+    const mh = 22 + Math.sin(x * 0.012 + karts[0].angle * 2) * 18;
+    ctx.lineTo(x, horizon - mh);
+  }
+  ctx.lineTo(w, horizon);
+  ctx.closePath();
+  ctx.fill();
+
+  const cam = karts[0];
+  const camDist = mode === 'hood' ? 14 : mode === 'wide' ? 155 : 118;
+  const camHeight = mode === 'hood' ? 42 : mode === 'wide' ? 115 : 78;
+  const camX = cam.x - Math.cos(cam.angle) * camDist;
+  const camY = cam.y - Math.sin(cam.angle) * camDist;
+  const camAngle = cam.angle;
+  const cosA = Math.cos(camAngle), sinA = Math.sin(camAngle);
+  const fov = w * (mode === 'hood' ? 0.66 : 0.56);
+
+  // Scanline ground projection
+  const step = 3;
+  for (let sy = horizon; sy < h; sy += step) {
+    const dy = sy - horizon + 1;
+    const dist = (camHeight * fov) / (dy * 3.2);
+    if (dist > 1400) continue;
+
+    const leftX = camX + (cosA * dist) - (-sinA * (-w * 0.5) * dist / fov);
+    const leftY = camY + (sinA * dist) - (cosA * (-w * 0.5) * dist / fov);
+    const rightX = camX + (cosA * dist) - (-sinA * (w * 0.5) * dist / fov);
+    const rightY = camY + (sinA * dist) - (cosA * (w * 0.5) * dist / fov);
+
+    const samples = 24;
+    for (let i = 0; i < samples; i++) {
+      const t0 = i / samples, t1 = (i + 1) / samples;
+      const wx = leftX + (rightX - leftX) * ((t0 + t1) * 0.5);
+      const wy = leftY + (rightY - leftY) * ((t0 + t1) * 0.5);
+
+      let minD = Infinity;
+      const wps = track.waypoints;
+      for (let k = 0; k < wps.length; k++) {
+        const a = wps[k], b = wps[(k + 1) % wps.length];
+        const d = distToSegment(wx, wy, a.x, a.y, b.x, b.y);
+        if (d < minD) minD = d;
+      }
+
+      let color;
+      if (minD <= TRACK_WIDTH * 0.5) {
+        const stripe = Math.floor(dist / 36) % 2 === 0;
+        color = (minD < 5 && stripe) ? 'rgba(255,255,255,0.45)' : track.roadColor;
+      } else if (minD <= TRACK_WIDTH * 0.5 + 18) {
+        color = Math.floor(dist / 24) % 2 === 0 ? track.curbColor : '#ffffff';
+      } else {
+        const tile = (Math.floor(wx / 110) + Math.floor(wy / 110)) % 2 === 0;
+        color = tile ? track.groundBase : track.groundTile;
+      }
+
+      ctx.fillStyle = color;
+      ctx.fillRect(t0 * w, sy, (t1 - t0) * w + 1, step);
+    }
+  }
+
+  // Collect 3D billboards
+  const sprites = [];
+  const projectSprite = (wx, wy, drawFn) => {
+    const dx = wx - camX, dy = wy - camY;
+    const forward = dx * cosA + dy * sinA;
+    const side = -dx * sinA + dy * cosA;
+    if (forward < 24 || forward > 1250) return;
+    const scale = fov / forward;
+    const sx = w * 0.5 + side * scale;
+    const sy = horizon + (camHeight * scale) * 0.25;
+    sprites.push({ dist: forward, sx, sy, scale, drawFn });
+  };
+
+  itemBoxes.forEach(b => {
+    if (!b.active) return;
+    projectSprite(b.x, b.y, (sx, sy, sc) => {
+      const s = 24 * sc;
+      ctx.fillStyle = `hsl(${(performance.now() / 6) % 360}, 90%, 60%)`;
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, 3 * sc);
+      ctx.fillRect(sx - s/2, sy - s, s, s); ctx.strokeRect(sx - s/2, sy - s, s, s);
+      ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(10, 18 * sc)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.fillText('?', sx, sy - s * 0.25);
+    });
+  });
+
+  shells.forEach(s => {
+    projectSprite(s.x, s.y, (sx, sy, sc) => {
+      const r = Math.max(4, 11 * sc);
+      ctx.fillStyle = '#ef4444'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx, sy - r, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    });
+  });
+
+  karts.forEach(k => {
+    // In hood/POV mode, skip drawing the player's own kart right in front of the lens
+    if (k.isPlayer && mode === 'hood') return;
+    projectSprite(k.x, k.y, (sx, sy, sc) => {
+      const kw = 46 * sc, kh = 28 * sc;
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath(); ctx.ellipse(sx, sy, kw * 0.58, kh * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111';
+      ctx.fillRect(sx - kw*0.58, sy - kh*0.55, kw*0.22, kh*0.55);
+      ctx.fillRect(sx + kw*0.36, sy - kh*0.55, kw*0.22, kh*0.55);
+      ctx.fillStyle = k.color;
+      ctx.strokeStyle = k.accent; ctx.lineWidth = Math.max(1.5, 2.5 * sc);
+      ctx.beginPath(); ctx.roundRect(sx - kw*0.48, sy - kh*0.9, kw*0.96, kh*0.72, 6 * sc);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(sx, sy - kh*1.05, kw*0.22, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = k.color;
+      ctx.beginPath(); ctx.arc(sx, sy - kh*1.05, kw*0.12, 0, Math.PI * 2); ctx.fill();
+      if (!k.isPlayer) {
+        ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(10, 13 * sc)}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.fillText(k.name, sx, sy - kh*1.45);
+      }
+    });
+  });
+
+  sprites.sort((a, b) => b.dist - a.dist);
+  for (const sp of sprites) sp.drawFn(sp.sx, sp.sy, sp.scale);
+
+  // Subtle steering wheel overlay in POV mode
+  if (mode === 'hood') {
+    const steerOffset = (keys['ArrowLeft'] || keys['KeyA']) ? -16 : (keys['ArrowRight'] || keys['KeyD']) ? 16 : 0;
+    ctx.save();
+    ctx.translate(w * 0.5 + steerOffset, h - 22);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, 74, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Minimap
+  const mw = miniCanvas.width, mh = miniCanvas.height;
+  miniCtx.clearRect(0, 0, mw, mh);
+  const sx = mw / WORLD_W, sy = mh / WORLD_H;
+  const wps = track.waypoints;
+  miniCtx.beginPath();
+  miniCtx.moveTo(wps[0].x * sx, wps[0].y * sy);
+  for (let i = 1; i < wps.length; i++) miniCtx.lineTo(wps[i].x * sx, wps[i].y * sy);
+  miniCtx.closePath();
+  miniCtx.lineWidth = 6; miniCtx.strokeStyle = '#94a3b8'; miniCtx.stroke();
+  karts.forEach(k => {
+    miniCtx.fillStyle = k.isPlayer ? '#facc15' : k.color;
+    miniCtx.beginPath(); miniCtx.arc(k.x * sx, k.y * sy, k.isPlayer ? 4.5 : 3.5, 0, Math.PI * 2); miniCtx.fill();
+  });
+}
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  if (raceState === 'racing') update(dt);
+  else updateEngineSound(0, false, false);
+  render3D();
+  requestAnimationFrame(loop);
+}
+karts = [createKart('YOU', '#ff3b30', '#ffffff', track.start.x, track.start.y, true, 1)];
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
