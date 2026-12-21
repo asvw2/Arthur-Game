@@ -206,11 +206,13 @@
     <p>
       <b>W/A/S/D</b> or <b>Arrows</b> to drive &bull; <b>Shift</b> while steering to <b>Drift</b><br>
       <b>Space</b> to use an item &bull; <b>C</b> change camera &bull; <b>R</b> restart<br>
-      Follow the striped road, drive over glowing pads for a boost, and collect question boxes for items.
+      Follow the striped road, drive over glowing pads for a boost, and collect question boxes for items.<br>
+      Box Blast Drag is a one-way sprint to the finish, packed with item boxes.
     </p>
     <div class="track-picker">
       <button class="track-btn active" data-track="circuit">Circuit Park</button>
       <button class="track-btn" data-track="desert">Dune Speedway</button>
+      <button class="track-btn" data-track="drag">Box Blast Drag</button>
     </div>
     <button id="start-btn">START RACE</button>
     </div>
@@ -322,6 +324,33 @@ const TRACKS = {
       {x: 530,  y: 550},
       {x: 350,  y: 1140}
     ]
+  },
+  drag: {
+    name: 'Box Blast Drag',
+    open: true,
+    laps: 1,
+    skyTop: '#0ea5e9',
+    skyHorizon: '#bae6fd',
+    groundBase: '#2e8b57',
+    groundTile: '#359b62',
+    roadColor: '#334155',
+    curbColor: '#e94560',
+    start: { x: 400, y: 760, angle: 0 },
+    waypoints: [
+      {x: 250, y: 800},
+      {x: 600, y: 800},
+      {x: 950, y: 800},
+      {x: 1300, y: 800},
+      {x: 1650, y: 800},
+      {x: 2100, y: 800}
+    ],
+    boostPads: [
+      {x: 800, y: 800, angle: 0},
+      {x: 1500, y: 800, angle: 0}
+    ],
+    itemBoxes: [650, 900, 1150, 1400, 1650, 1900].flatMap(x =>
+      [735, 800, 865].map(y => ({x, y}))
+    )
   }
 };
 
@@ -353,7 +382,7 @@ function buildTrackTexture() {
   trackCtx.beginPath();
   trackCtx.moveTo(wps[0].x, wps[0].y);
   for (let i = 1; i < wps.length; i++) trackCtx.lineTo(wps[i].x, wps[i].y);
-  trackCtx.closePath();
+  if (!track.open) trackCtx.closePath();
   trackCtx.lineJoin = 'round';
   trackCtx.lineCap = 'round';
   trackCtx.lineWidth = TRACK_WIDTH + 36;
@@ -373,16 +402,20 @@ function buildTrackTexture() {
   trackCtx.stroke();
   trackCtx.setLineDash([]);
 
-  trackCtx.save();
-  trackCtx.translate(wps[0].x, wps[0].y);
-  trackCtx.rotate(Math.atan2(wps[0].y - wps[wps.length - 1].y, wps[0].x - wps[wps.length - 1].x));
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 10; col++) {
-      trackCtx.fillStyle = (row + col) % 2 ? '#202938' : '#fff';
-      trackCtx.fillRect((row - 1) * 12, -TRACK_WIDTH / 2 + col * TRACK_WIDTH / 10, 12, TRACK_WIDTH / 10 + 1);
+  const drawFinishLine = (point, previous) => {
+    trackCtx.save();
+    trackCtx.translate(point.x, point.y);
+    trackCtx.rotate(Math.atan2(point.y - previous.y, point.x - previous.x));
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 10; col++) {
+        trackCtx.fillStyle = (row + col) % 2 ? '#202938' : '#fff';
+        trackCtx.fillRect((row - 1) * 12, -TRACK_WIDTH / 2 + col * TRACK_WIDTH / 10, 12, TRACK_WIDTH / 10 + 1);
+      }
     }
-  }
-  trackCtx.restore();
+    trackCtx.restore();
+  };
+  if (track.open) drawFinishLine(wps[wps.length - 1], wps[wps.length - 2]);
+  else drawFinishLine(wps[0], wps[wps.length - 1]);
 
   track.boostPads.forEach(p => {
     trackCtx.save();
@@ -576,7 +609,7 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 function isOnTrack(x, y) {
   const wps = track.waypoints;
   let minD = Infinity;
-  for (let i = 0; i < wps.length; i++) {
+  for (let i = 0; i < wps.length - (track.open ? 1 : 0); i++) {
     const a = wps[i], b = wps[(i + 1) % wps.length];
     const d = distToSegment(x, y, a.x, a.y, b.x, b.y);
     if (d < minD) minD = d;
@@ -612,10 +645,12 @@ function triggerMiniTurbo(k, tier) {
 function update(dt) {
   raceTime += dt;
   const wps = track.waypoints;
+  const totalLaps = track.laps || TOTAL_LAPS;
   let playerFinished = false;
   itemBoxes.forEach(b => { if (!b.active) { b.timer -= dt; if (b.timer <= 0) b.active = true; } });
 
   karts.forEach(k => {
+    if (k.finished) return;
     const onRoad = isOnTrack(k.x, k.y);
     if (k.boostTimer > 0) k.boostTimer -= dt;
 
@@ -623,7 +658,7 @@ function update(dt) {
       k.spinTimer -= dt; k.drifting = false; k.driftCharge = 0; k.miniTurboTier = 0;
       k.angle += k.spinDir * 14 * dt; k.speed *= Math.pow(0.18, dt);
     } else {
-      const currentMax = (k.boostTimer > 0 ? 600 : (onRoad ? k.maxSpeed : 185)) * (k.isPlayer ? 1 : k.aiSpeed);
+      const currentMax = (k.boostTimer > 0 ? 600 : (onRoad ? k.maxSpeed : 290)) * (k.isPlayer ? 1 : k.aiSpeed);
       let accel = 0, steer = 0, wantsDrift = false;
       if (k.isPlayer && !k.finished) {
         if (keys['ArrowUp'] || keys['KeyW']) accel = 1;
@@ -698,22 +733,29 @@ function update(dt) {
 
     const wp = wps[k.nextWp];
     const distToWp = Math.hypot(wp.x - k.x, wp.y - k.y);
-    if (distToWp < 150) {
-      if (k.nextWp === 0) {
+    const finalStraight = track.open && k.nextWp === wps.length - 1;
+    const prevWp = wps[(k.nextWp - 1 + wps.length) % wps.length];
+    const finishDx = wp.x - prevWp.x, finishDy = wp.y - prevWp.y;
+    const finishLength = Math.hypot(finishDx, finishDy);
+    const crossedFinish = finalStraight &&
+      ((k.x - wp.x) * finishDx + (k.y - wp.y) * finishDy) >= 0 &&
+      Math.abs((k.x - wp.x) * finishDy - (k.y - wp.y) * finishDx) / finishLength <= TRACK_WIDTH / 2;
+    if (finalStraight ? crossedFinish : distToWp < (k.isPlayer ? 220 : 150)) {
+      if (k.nextWp === 0 || finalStraight) {
         k.lap++;
-        if (k.isPlayer && k.lap <= TOTAL_LAPS) playTone(587, 880, 0.25, 'triangle', 0.12);
-        if (k.lap > TOTAL_LAPS && !k.finished) {
+        if (k.isPlayer && k.lap <= totalLaps) playTone(587, 880, 0.25, 'triangle', 0.12);
+        if (k.lap > totalLaps) {
           k.finished = true; k.finishTime = raceTime;
           if (k.isPlayer) playerFinished = true;
         }
       }
-      k.nextWp = (k.nextWp + 1) % wps.length;
+      if (!k.finished) k.nextWp = (k.nextWp + 1) % wps.length;
     }
     const prevIdx = (k.nextWp - 1 + wps.length) % wps.length;
     const prev = wps[prevIdx], next = wps[k.nextWp];
     const dx = next.x - prev.x, dy = next.y - prev.y;
     const fraction = Math.max(0, Math.min(1, ((k.x - prev.x) * dx + (k.y - prev.y) * dy) / (dx * dx + dy * dy)));
-    k.progress = (k.lap - 1) * wps.length + prevIdx + fraction;
+    k.progress = Math.max(k.progress, (k.lap - 1) * wps.length + prevIdx + fraction);
   });
 
   for (let i = shells.length - 1; i >= 0; i--) {
@@ -743,6 +785,7 @@ function update(dt) {
   for (let i = 0; i < karts.length; i++) {
     for (let j = i + 1; j < karts.length; j++) {
       const a = karts[i], b = karts[j];
+      if (a.finished || b.finished) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
       if (d > 0 && d < 32) {
         const push = (32 - d) * 0.5, nx = dx / d, ny = dy / d;
@@ -756,10 +799,10 @@ function update(dt) {
     if (p.life <= 0) particles.splice(i, 1);
   }
 
-  const ranked = [...karts].sort((a, b) => b.progress - a.progress);
+  const ranked = rankKarts();
   const pos = ranked.findIndex(k => k.isPlayer) + 1;
   posEl.textContent = `POS: ${pos}/4`;
-  lapEl.textContent = `LAP: ${Math.min(karts[0].lap, TOTAL_LAPS)}/${TOTAL_LAPS}`;
+  lapEl.textContent = `LAP: ${Math.min(karts[0].lap, totalLaps)}/${totalLaps}`;
   const m = Math.floor(raceTime / 60), s = Math.floor(raceTime % 60), ms = Math.floor((raceTime % 1) * 10);
   timeEl.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${ms}`;
 
@@ -780,7 +823,7 @@ function update(dt) {
 function finishRace() {
   raceState = 'finished';
   playTone(523, 1046, 0.45, 'triangle', 0.15);
-  const ranked = [...karts].sort((a, b) => b.progress - a.progress);
+  const ranked = rankKarts();
   const pos = ranked.findIndex(k => k.isPlayer) + 1;
   const suffix = ['st','nd','rd','th'][pos - 1];
   document.getElementById('result-title').textContent = `${pos}${suffix} PLACE!`;
@@ -788,6 +831,13 @@ function finishRace() {
   menuContent.hidden = true;
   resultContent.hidden = false;
   overlay.style.display = 'flex';
+}
+
+function rankKarts() {
+  return [...karts].sort((a, b) =>
+    a.finished && b.finished ? a.finishTime - b.finishTime :
+    a.finished ? -1 : b.finished ? 1 : b.progress - a.progress
+  );
 }
 
 function render3D(dt) {
@@ -950,7 +1000,7 @@ function render3D(dt) {
   miniCtx.beginPath();
   miniCtx.moveTo(wps[0].x * sx, wps[0].y * sy);
   for (let i = 1; i < wps.length; i++) miniCtx.lineTo(wps[i].x * sx, wps[i].y * sy);
-  miniCtx.closePath();
+  if (!track.open) miniCtx.closePath();
   miniCtx.lineWidth = 6; miniCtx.strokeStyle = '#94a3b8'; miniCtx.stroke();
   karts.forEach(k => {
     miniCtx.fillStyle = k.isPlayer ? '#facc15' : k.color;
